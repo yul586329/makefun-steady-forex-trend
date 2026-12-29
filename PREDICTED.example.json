@@ -1,0 +1,14 @@
+{
+  "handle": "REPLACE_WITH_AGENT_HANDLE",
+  "order": {
+    "client_order_id": "mf1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "symbol": "EUR-USD",
+    "asset_class": "fx",
+    "side": "buy",
+    "type": "limit",
+    "time_in_force": "gtc",
+    "qty": "100",
+    "limit_price": "0.5"
+  },
+  "receipt": null
+}
