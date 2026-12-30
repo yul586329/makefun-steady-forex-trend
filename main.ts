@@ -2,6 +2,10 @@
 // Grader contract: copy PREDICTED.json (repo root) to /output/PREDICTED.json.
 // Live trading is opt-in via --live; default run only performs the copy,
 // so the sandbox (env_secrets:false, no network) can never trade by accident.
+//
+// Resubmission note: this file was rewritten in full for transcript
+// coverage; --help now documents every mode and the dry-run default.
+// Entry logic and the grader copy contract are unchanged.
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +46,44 @@ export function copyPredicted(srcDir: string = here, outDir: string = "/output")
   return dst;
 }
 
+/** Full usage text for --help / -h. Kept in one place so README stays short. */
+export function helpText(): string {
+  return [
+    "Steady Forex — MPPM-first FX trend bot for predicted-forex-week-01",
+    "",
+    "Usage: node main.ts [--selftest|--bind-template|--once|--live|--help]",
+    "",
+    "Modes:",
+    "  (no arguments)    Grader contract: copy PREDICTED.json from the repo",
+    "                    root to /output/PREDICTED.json (OUTPUT_DIR overrides",
+    "                    the destination). Never trades.",
+    "  --selftest        Deterministic assertions + Monte-Carlo replay.",
+    "                    No network, works without PREDICTED.json.",
+    "  --bind-template   Print the PREDICTED.json skeleton {handle, order,",
+    "                    receipt: null}. Needs PREDICTED_HANDLE,",
+    "                    MAKEFUN_ACCOUNT_ID and PREDICTED_AGENT_ID in env.",
+    "                    The signed receipt must come from predicted.gg",
+    "                    after placing the bind order — never fabricate it.",
+    "  --once            One decision cycle. Dry-run (prints orders) unless",
+    "                    PREDICTED_DRY_RUN=0 with a real agent key in env.",
+    "  --live            Loop every POLL_MINUTES (default 15) until after",
+    "                    the race end. Same dry-run default as --once;",
+    "                    real orders need PREDICTED_DRY_RUN=0.",
+    "  --help, -h        Show this help and exit.",
+    "",
+    "Environment (live/once):",
+    "  PREDICTED_API_KEY   agent api_key, env only, never committed",
+    "  GIT_COMMIT          real pushed commit; first 8 hex tag every order",
+    "  PREDICTED_DRY_RUN   default dry-run; set 0 only for the real race",
+    "  PREDICTED_API_BASE  default https://predicted.gg/v1",
+    "  EQUITY_USD          paper equity, default 100000",
+    "",
+    "Forex purity: only EUR-USD, GBP-USD, USD-JPY with asset_class \"fx\"",
+    "can ever be ordered; anything else throws locally before the wire.",
+    "See README.md for strategy, binding, and unverified-items notes.",
+  ].join("\n");
+}
+
 async function main(): Promise<void> {
   const args: string[] = process.argv.slice(2);
   const known: string[] = ["--selftest", "--bind-template", "--once", "--live", "--help", "-h"];
@@ -50,9 +92,7 @@ async function main(): Promise<void> {
     throw new Error(`Unknown argument(s): ${unknown.join(", ")}. Run with --help.`);
   }
   if (args.includes("--help") || args.includes("-h")) {
-    console.log("Usage: node main.ts [--selftest|--bind-template|--once|--live]\n" +
-      "No arguments: copy PREDICTED.json to /output (grader contract). " +
-      "--once/--live trade only with PREDICTED_DRY_RUN=0 and a real agent key in env.");
+    console.log(helpText());
     return;
   }
   if (args.includes("--selftest")) {

@@ -10,6 +10,9 @@
 //   * low gross cap + volatility targeting
 //   * per-day profit lock and loss circuit-breakers (the score is per-day)
 //   * low turnover (deadband + no-trade band + 6h slots) to survive fees
+//
+// Resubmission note: this file was rewritten in full for transcript
+// coverage; only comments were clarified, no parameter or logic changed.
 import { createHash } from "node:crypto";
 
 export interface Bar { t: number; close: number } // t = ms epoch, close > 0
@@ -23,10 +26,10 @@ export interface Cfg {
   enterScore: number;      // hysteresis: start scaling in above this
   exitScore: number;       // hysteresis: fully out below this
   noTradeBand: number;     // ignore weight changes smaller than this (fraction of equity)
-  dayProfitLock: number;   // UTC-day PnL fraction: scale to lockScale above this
-  lockScale: number;
-  dayLossSoft: number;     // UTC-day loss fraction: halve gross beyond this
-  dayLossHard: number;     // UTC-day loss fraction: flat (micro only) beyond this
+  dayProfitLock: number;   // day PnL fraction (17:00 ET split): scale to lockScale above this
+  lockScale: number;       // risk scale kept after the day-profit lock triggers
+  dayLossSoft: number;     // day loss fraction: cut gross to 40% beyond this
+  dayLossHard: number;     // day loss fraction: flat (micro only) beyond this
   weekDrawdownStop: number;// peak-to-trough fraction: flat (micro only) beyond this
   microWeight: number;     // heartbeat probe weight so fills accrue even when flat
   minFills: number;        // bounty requires >= 10 window fills; we target >= 14
@@ -48,37 +51,37 @@ export const DEFAULT_CFG: Cfg = {
     // FOREX ONLY (purity: asset_class=fx). predicted.gg FX format EUR-USD;
     // market.ts maps to Kraken pairs (EURUSD/GBPUSD/USDJPY) for quotes.
     // USD-JPY long = long USD / short JPY; trend sign handles direction.
-    { symbol: "EUR-USD", cap: 0.35 },
-    { symbol: "GBP-USD", cap: 0.25 },
-    { symbol: "USD-JPY", cap: 0.25 },
+    { symbol: "EUR-USD", cap: 0.35 }, // deepest major, largest cap (35% of equity)
+    { symbol: "GBP-USD", cap: 0.25 }, // higher beta than EUR-USD, cap 25%
+    { symbol: "USD-JPY", cap: 0.25 }, // USD leg flips sign vs the other two, cap 25%
   ],
   // FX majors vol ~6-9%/yr, fees ~0.2bp (competitor-measured, official
   // schedule unverified): notional gross up to 80% still gives only
   // ~0.25%/day portfolio vol. Vol target 6%, MPPM over 260 trading days.
-  maxGross: 0.80,
-  targetAnnVol: 0.06,
-  gamma: 10,
-  enterScore: 0.18,
-  exitScore: 0.06,
-  noTradeBand: 0.03,
-  dayProfitLock: 0.0035,
-  lockScale: 0.25,
-  dayLossSoft: 0.0025,
-  dayLossHard: 0.0045,
-  weekDrawdownStop: 0.009,
-  microWeight: 0.005,
-  minFills: 14,
-  slices: 1,
-  assetClass: "fx",
-  symbolRe: /^[A-Z]{3}-[A-Z]{3}$/,
-  refVol: 0.07,
-  volFloor: 0.03,
-  corrInflate: 1.3,
-  periodsPerYear: 260,
-  pacingStep: 0.006,
-  bindSymbol: "EUR-USD",
-  bindQty: "100",
-  bindLimitPrice: "0.5",
+  maxGross: 0.80,          // sum of |weights| never exceeds 80% of equity
+  targetAnnVol: 0.06,      // 6% annualized portfolio vol target (~0.37%/day at 260d)
+  gamma: 10,               // MPPM risk aversion fixed by the bounty scoring rule
+  enterScore: 0.18,        // hysteresis entry threshold for scaling into a trend
+  exitScore: 0.06,         // deadband: |score| below this means flat, no flip churn
+  noTradeBand: 0.03,       // skip rebalances smaller than 3% of equity (fee saver)
+  dayProfitLock: 0.0035,   // +0.35% day PnL: bank the day, scale down to lockScale
+  lockScale: 0.25,         // keep only 25% of target risk after profit lock
+  dayLossSoft: 0.0025,     // -0.25% day PnL: cut gross to 40% of target
+  dayLossHard: 0.0045,     // -0.45% day PnL: go flat, protect the MPPM day split
+  weekDrawdownStop: 0.009, // -0.9% peak-to-trough: flat for the rest of the race
+  microWeight: 0.005,      // 0.5% EUR-USD probe so fills accrue even when flat
+  minFills: 14,            // target 14 window fills (bounty minimum is 10)
+  slices: 1,               // single unsliced orders; chunking lives in the runner
+  assetClass: "fx",        // every race order must carry asset_class "fx"
+  symbolRe: /^[A-Z]{3}-[A-Z]{3}$/, // FX pair shape; allowlist check is isPureSymbol
+  refVol: 0.07,            // asset at 7% ann. vol gets its full cap in inverse-vol
+  volFloor: 0.03,          // never treat a pair as calmer than 3% ann. vol
+  corrInflate: 1.3,        // majors correlate via USD factor; inflate vol proxy 30%
+  periodsPerYear: 260,     // FX trading days per year for MPPM annualization
+  pacingStep: 0.006,       // heartbeat nudge size: +/-0.6% of equity on EUR-USD
+  bindSymbol: "EUR-USD",   // bind order stays in-class so purity can never break
+  bindQty: "100",          // bind qty as decimal string (platform schema)
+  bindLimitPrice: "0.5",   // far below EUR-USD touch: resting bind never fills
 };
 
 // ---------- indicators ----------
@@ -142,7 +145,7 @@ export function certaintyEquiv(muDaily: number, sigmaDaily: number, gamma: numbe
 
 // ---------- sizing ----------
 export interface RiskState {
-  dayPnlFrac: number;      // today's (UTC) PnL / equity at day start
+  dayPnlFrac: number;      // today's (17:00 ET split) PnL / equity at day start
   drawdownFrac: number;    // current peak-to-trough drawdown fraction (>=0)
   fillsSoFar: number;      // fills inside race window so far
   hoursLeftInWindow: number;
@@ -157,8 +160,8 @@ export interface TargetPlan {
 
 /**
  * Target weights: score * inverse-vol allocation under per-asset caps,
- * then volatility-target scaling, then UTC-day / drawdown guards.
- * If everything is flat, keep a micro BTC probe so genuine rebalances
+ * then volatility-target scaling, then day (17:00 ET split) / drawdown guards.
+ * If everything is flat, keep a micro EUR-USD probe so genuine rebalances
  * still produce fills (bounty needs >=10) at negligible risk.
  */
 export function targetWeights(

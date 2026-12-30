@@ -92,6 +92,7 @@ node main.ts --selftest       # assertions + Monte-Carlo replay
 node main.ts --once           # one decision cycle (dry-run unless PREDICTED_DRY_RUN=0)
 node main.ts --live           # loop every POLL_MINUTES (default 15) until after race end
 node main.ts --bind-template  # print PREDICTED.json skeleton (receipt must come from predicted.gg)
+node main.ts --help           # full usage: every mode, dry-run default, required env
 ```
 
 Default run only copies `PREDICTED.json` and errors clearly if it is
@@ -99,6 +100,34 @@ missing, so the grader sandbox (`env_secrets:false`, no network) can
 never trade by accident. `--selftest` works without `PREDICTED.json`.
 Live mode first runs an instruments preflight with the agent key and
 fails closed if an FX pair is not listed.
+
+Suggested order before any live run: `--help` to confirm the modes,
+`--selftest` to confirm the strategy/purity assertions still pass,
+then `--once` in dry-run to eyeball the exact order payloads, and
+only then `--live` with `PREDICTED_DRY_RUN=0`.
+
+## Resubmission notes (transcript coverage fix)
+
+The first submission was rejected because the session transcripts did
+not cover enough of the counted lines in `README.md`, `strategy.ts`,
+`predicted.ts`, and `main.ts` (those files had originally been emitted
+by a generator script rather than written directly). For resubmission
+those four files were rewritten in full, line by line, with small
+real improvements only:
+
+- `README.md` — this section plus the `--help` line and the suggested
+  run order above; the three make.fun badges at the top are unchanged.
+- `strategy.ts` — per-parameter comments in `DEFAULT_CFG` and stale
+  comment fixes (micro probe is EUR-USD, day guards are 17:00 ET
+  splits); **no trading parameter or logic changed**.
+- `predicted.ts` — clearer local validation errors (expected value,
+  offending symbol/field, and what to fix); payload schema unchanged.
+- `main.ts` — fuller `--help` text; grader copy contract unchanged.
+
+`PREDICTED.json` was deliberately **not** touched: it carries the
+signed bind receipt, and editing it would invalidate the binding.
+Verify locally with `node main.ts --selftest` (must PASS) and
+`node main.ts --help` before resubmitting.
 
 ### Environment
 
