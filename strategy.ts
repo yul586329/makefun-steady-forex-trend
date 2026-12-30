@@ -48,12 +48,17 @@ export interface Cfg {
 
 export const DEFAULT_CFG: Cfg = {
   assets: [
-    // FOREX ONLY (purity: asset_class=fx). predicted.gg FX format EUR-USD;
-    // market.ts maps to Kraken pairs (EURUSD/GBPUSD/USDJPY) for quotes.
+    // FOREX ONLY (purity: asset_class=fx). Live-measured 2026-12-30:
+    // GET /v1/instruments?asset_class=fx lists venue-suffixed symbols
+    // (EUR-USD.KRAKEN / EUR-USD.MASSIVE_FX / GBP-USD.KRAKEN /
+    // GBP-USD.MASSIVE_FX / USD-JPY.MASSIVE_FX; USD-JPY has no KRAKEN
+    // variant) — bare EUR-USD is NOT listed and preflight rejects it.
+    // market.ts strips the suffix and maps to Kraken pairs
+    // (EURUSD/GBPUSD/USDJPY) for quotes.
     // USD-JPY long = long USD / short JPY; trend sign handles direction.
-    { symbol: "EUR-USD", cap: 0.35 }, // deepest major, largest cap (35% of equity)
-    { symbol: "GBP-USD", cap: 0.25 }, // higher beta than EUR-USD, cap 25%
-    { symbol: "USD-JPY", cap: 0.25 }, // USD leg flips sign vs the other two, cap 25%
+    { symbol: "EUR-USD.KRAKEN", cap: 0.35 }, // deepest major, largest cap (35% of equity)
+    { symbol: "GBP-USD.KRAKEN", cap: 0.25 }, // higher beta than EUR-USD, cap 25%
+    { symbol: "USD-JPY.MASSIVE_FX", cap: 0.25 }, // no KRAKEN variant listed; USD leg flips sign, cap 25%
   ],
   // FX majors vol ~6-9%/yr, fees ~0.2bp (competitor-measured, official
   // schedule unverified): notional gross up to 80% still gives only
@@ -69,16 +74,16 @@ export const DEFAULT_CFG: Cfg = {
   dayLossSoft: 0.0025,     // -0.25% day PnL: cut gross to 40% of target
   dayLossHard: 0.0045,     // -0.45% day PnL: go flat, protect the MPPM day split
   weekDrawdownStop: 0.009, // -0.9% peak-to-trough: flat for the rest of the race
-  microWeight: 0.005,      // 0.5% EUR-USD probe so fills accrue even when flat
+  microWeight: 0.005,      // 0.5% EUR-USD.KRAKEN probe so fills accrue even when flat
   minFills: 14,            // target 14 window fills (bounty minimum is 10)
   slices: 1,               // single unsliced orders; chunking lives in the runner
   assetClass: "fx",        // every race order must carry asset_class "fx"
-  symbolRe: /^[A-Z]{3}-[A-Z]{3}$/, // FX pair shape; allowlist check is isPureSymbol
+  symbolRe: /^[A-Z]{3}-[A-Z]{3}\.(KRAKEN|MASSIVE_FX)$/, // live venue-suffixed FX shape; allowlist is isPureSymbol
   refVol: 0.07,            // asset at 7% ann. vol gets its full cap in inverse-vol
   volFloor: 0.03,          // never treat a pair as calmer than 3% ann. vol
   corrInflate: 1.3,        // majors correlate via USD factor; inflate vol proxy 30%
   periodsPerYear: 260,     // FX trading days per year for MPPM annualization
-  pacingStep: 0.006,       // heartbeat nudge size: +/-0.6% of equity on EUR-USD
+  pacingStep: 0.006,       // heartbeat nudge size: +/-0.6% of equity on EUR-USD.KRAKEN
   bindSymbol: "EUR-USD",   // bind order stays in-class so purity can never break
   bindQty: "100",          // bind qty as decimal string (platform schema)
   bindLimitPrice: "0.5",   // far below EUR-USD touch: resting bind never fills

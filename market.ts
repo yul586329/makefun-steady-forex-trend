@@ -15,10 +15,14 @@ export function marketCfgFromEnv(env: Record<string, string | undefined> = proce
   };
 }
 
-/** predicted.gg FX symbol (EUR-USD / USD-JPY) -> Kraken pair (EURUSD / USDJPY). */
+/**
+ * predicted.gg FX symbol -> Kraken pair. Live symbols carry a venue
+ * suffix (EUR-USD.KRAKEN / USD-JPY.MASSIVE_FX, measured 2026-12-30);
+ * strip .KRAKEN/.MASSIVE_FX, then join the pair (EURUSD / USDJPY).
+ */
 export function krakenPair(symbol: string): string {
-  const m: RegExpMatchArray | null = symbol.match(/^([A-Z]{3})-([A-Z]{3})$/);
-  if (!m) throw new Error(`unsupported FX symbol for quotes: ${symbol} (expected e.g. EUR-USD)`);
+  const m: RegExpMatchArray | null = symbol.match(/^([A-Z]{3})-([A-Z]{3})\.(?:KRAKEN|MASSIVE_FX)$/);
+  if (!m) throw new Error(`unsupported FX symbol for quotes: ${symbol} (expected e.g. EUR-USD.KRAKEN)`);
   return `${m[1]}${m[2]}`;
 }
 

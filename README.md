@@ -14,10 +14,16 @@ long/short trend, FX pairs, New-York session clock.
 ## Purity (the hard gate)
 
 Race purity is forex only (`out_of_class_fills` must be 0). This bot
-can only ever order `EUR-USD`, `GBP-USD`, `USD-JPY` with
-`asset_class: "fx"`. The order client (`predicted.ts`) fails closed:
-any other symbol or asset_class throws locally before anything reaches
-the wire — self-test asserts a crypto `BTC-USD` order is rejected.
+can only ever order `EUR-USD.KRAKEN`, `GBP-USD.KRAKEN`,
+`USD-JPY.MASSIVE_FX` with `asset_class: "fx"`. Live-measured
+2026-12-30: `GET /v1/instruments?asset_class=fx` lists 14
+venue-suffixed symbols (`EUR-USD.KRAKEN`/`EUR-USD.MASSIVE_FX`,
+`GBP-USD.KRAKEN`/`GBP-USD.MASSIVE_FX`, `USD-JPY.MASSIVE_FX` — USD-JPY
+has no KRAKEN variant); bare `EUR-USD` is not listed and the runner
+preflight rejects it (`symbols not listed`). The order client
+(`predicted.ts`) fails closed: any other symbol or asset_class throws
+locally before anything reaches the wire — self-test asserts a crypto
+`BTC-USD.KRAKEN` order is rejected.
 Even the resting bind order is in-class (`EUR-USD` limit buy at price
 `0.5`, never fills). Orders use USD `notional`, not `qty`, to avoid
 base/quote unit ambiguity (especially USD-JPY).
@@ -32,8 +38,9 @@ are tiny (~0.2bp, competitor-measured; official schedule unverified),
 so notional can be larger than in crypto while daily vol stays small:
 
 - **Signed trend** — EMA(24/96) spread + 72h momentum, vol-scaled,
-  tanh to [−1,1], deadband |score|<0.06 ⇒ flat. Caps EUR-USD 35% /
-  GBP-USD 25% / USD-JPY 25% of equity notional, **gross cap 80%**,
+  tanh to [−1,1], deadband |score|<0.06 ⇒ flat. Caps EUR-USD.KRAKEN
+  35% / GBP-USD.KRAKEN 25% / USD-JPY.MASSIVE_FX 25% of equity
+  notional, **gross cap 80%**,
   volatility target **6% annualized** (≈0.25%/day portfolio vol).
   Entries above the platform's 25% single-order cap are chunked into
   ≤20% legs automatically.
@@ -52,7 +59,7 @@ so notional can be larger than in crypto while daily vol stays small:
 - **Fills pacing (≥12 guaranteed, target 14)** — bounty needs ≥10
   window fills, ≥80% tagged `mf1.<commit8>.<n>`; this bot tags 100%
   and targets 14. A 0.5% micro probe is held when otherwise flat, and
-  a session-aware heartbeat nudges EUR-USD by ±0.6% of equity (12
+  a session-aware heartbeat nudges EUR-USD.KRAKEN by ±0.6% of equity (12
   trading-hour cadence with slack, 4h when trading-hours-left can no
   longer cover the deficit). The clock counts only open-market hours,
   so the New Year/weekend closure cannot starve the fill count.
@@ -75,7 +82,7 @@ of synthetic FX markets (USD-factor regimes, correlated majors,
 | **this bot, 5d (gross≤80%)** | **−0.006** | 0.208 | 47% | 0.24% | −0.11% | 32 | 14 |
 | this bot, 72 trading-h left | −0.028 | 0.245 | 42% | 0.18% | −0.08% | 22 | 14 |
 | smaller (gross≤50%) | −0.004 | 0.131 | 47% | 0.16% | −0.07% | 27 | 14 |
-| buy & hold EUR-USD 100% | −0.068 | 0.287 | 44% | 0.60% | −0.31% | 1 | 1 |
+| buy & hold EUR-USD.KRAKEN 100% | −0.068 | 0.287 | 44% | 0.60% | −0.31% | 1 | 1 |
 
 Flat-market worst case: **15 fills** with 72 trading-hours left, 15
 with only 53 left (late start), 15 over the full 5 days — the ≥12
@@ -118,7 +125,7 @@ real improvements only:
 - `README.md` — this section plus the `--help` line and the suggested
   run order above; the three make.fun badges at the top are unchanged.
 - `strategy.ts` — per-parameter comments in `DEFAULT_CFG` and stale
-  comment fixes (micro probe is EUR-USD, day guards are 17:00 ET
+  comment fixes (micro probe is EUR-USD.KRAKEN, day guards are 17:00 ET
   splits); **no trading parameter or logic changed**.
 - `predicted.ts` — clearer local validation errors (expected value,
   offending symbol/field, and what to fix); payload schema unchanged.
@@ -147,7 +154,9 @@ Verify locally with `node main.ts --selftest` (must PASS) and
 ## Order API (official format)
 
 `POST https://predicted.gg/v1/orders` with `Authorization: Bearer <api_key>`.
-Required fields: `client_order_id`, `symbol` (FX format `EUR-USD`),
+Required fields: `client_order_id`, `symbol` (venue-suffixed FX
+format, e.g. `EUR-USD.KRAKEN` / `USD-JPY.MASSIVE_FX` as listed by
+`GET /v1/instruments?asset_class=fx`; bare `EUR-USD` is not listed),
 `asset_class: "fx"`, `side`, `type`, `time_in_force`, plus exactly one
 of `qty`/`notional` as a **decimal string**. This bot sends USD
 `notional` and `position_effect` (`open`/`close`). Fields outside the
@@ -181,12 +190,14 @@ bind order before the deadline.
 
 1. `makefunAccountId` exact source/format (nonce input) — kit helper
    cross-check above; do not guess it.
-2. Instrument list / min qty / price increment / `notional` semantics
-   for FX: public `GET /v1/instruments` returned **401 without a key**
-   (checked 2026-12-30), so pairs could not be verified
-   pre-registration. The runner preflights with the agent key and
-   fails closed if a pair is missing; verify bind qty `100` and that
-   USD-JPY `notional` is USD-denominated with the first small order.
+2. Min qty / price increment / `notional` semantics for FX. The
+   instrument list itself is now live-verified (2026-12-30, agent
+   key): `GET /v1/instruments?asset_class=fx` returns 14
+   venue-suffixed symbols; this bot trades `EUR-USD.KRAKEN`,
+   `GBP-USD.KRAKEN`, `USD-JPY.MASSIVE_FX` (USD-JPY has no KRAKEN
+   variant) and the runner preflight fails closed if a pair is
+   missing. Still verify bind qty `100` and that USD-JPY.MASSIVE_FX
+   `notional` is USD-denominated with the first small order.
 3. Fee/spread schedule, overnight swap/rollover charges on the paper
    venue, fill/partial-fill semantics, exact session calendar beyond
    the stated New Year closure.

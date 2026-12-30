@@ -163,12 +163,13 @@ export function runSelfTest(): void {
   ok(raceTag("ABCDEF12", 7) === "mf1.abcdef12.7", "race tag format mf1.<commit8>.<n>");
   ok(throws(() => raceTag("xyz", 1)), "race tag rejects non-hex commit8");
 
-  // PURITY: forex only
-  ok(SYMS.join(",") === "EUR-USD,GBP-USD,USD-JPY", `FX symbols (${SYMS.join(",")})`);
+  // PURITY: forex only (live venue-suffixed symbols, measured 2026-12-30)
+  ok(SYMS.join(",") === "EUR-USD.KRAKEN,GBP-USD.KRAKEN,USD-JPY.MASSIVE_FX", `FX symbols (${SYMS.join(",")})`);
   ok(SYMS.every((s) => isPureSymbol(s)), "all traded symbols pure");
-  ok(!isPureSymbol("BTC-USD"), "crypto BTC-USD is OUT of class");
-  ok(!isPureSymbol("BTC-PERP.HYPERLIQUID") && !isPureSymbol("AUD-USD"), "perp / unlisted pair rejected by purity");
-  ok(krakenPair("EUR-USD") === "EURUSD" && krakenPair("USD-JPY") === "USDJPY", "quote pairs map to Kraken");
+  ok(!isPureSymbol("BTC-USD.KRAKEN") && !isPureSymbol("EUR-USD"), "crypto / bare unsuffixed symbol is OUT of class");
+  ok(!isPureSymbol("BTC-PERP.HYPERLIQUID") && !isPureSymbol("AUD-USD.KRAKEN"), "perp / unlisted pair rejected by purity");
+  ok(krakenPair("EUR-USD.KRAKEN") === "EURUSD" && krakenPair("GBP-USD.KRAKEN") === "GBPUSD"
+    && krakenPair("USD-JPY.MASSIVE_FX") === "USDJPY", "quote pairs strip venue suffix, map to Kraken");
   ok(throws(() => krakenPair("BTC-PERP.HYPERLIQUID")), "quote mapper rejects perp symbol");
 
   const nonce: string = bindNonce("predicted-forex-week-01", "acct-test", "agt_test");
@@ -191,7 +192,7 @@ export function runSelfTest(): void {
     && payload.position_effect === "open" && payload.notional === "25000" && !("qty" in payload),
     "order payload FX notional, tagged, decimal string");
   ok(throws(() => buildOrderPayload({
-    symbol: "BTC-USD", assetClass: "fx", side: "buy", type: "market", notional: "1000",
+    symbol: "BTC-USD.KRAKEN", assetClass: "fx", side: "buy", type: "market", notional: "1000",
     clientOrderId: "mf1.abcdef12.2", equityUsd: 100000,
   })), "crypto order rejected client-side (purity fail-closed)");
   ok(throws(() => buildOrderPayload({
@@ -227,7 +228,7 @@ export function runSelfTest(): void {
     ["this bot 5d (gross<=80%, vol-target 6%, 6h rebalance)", []],
     ["this bot 72 trading-hours left (part-run start)", []],
     ["smaller (gross<=50%, vol-target 4%)", []],
-    ["buy&hold EUR-USD 100%", []],
+    ["buy&hold EUR-USD.KRAKEN 100%", []],
   ];
   for (let seed = 1; seed <= 200; seed++) {
     variants[0][1].push(simulate(seed, 120));
